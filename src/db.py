@@ -3,8 +3,8 @@
 Author: Neo Nguyen
 
 Connection settings come from config.PG_DSN (override with PROCUREMENT_PG_DSN). Everything lives in
-the `procurement` schema. The CSV loader uses COPY, which loads the 800,000 contract rows in about 20 seconds; row-by-row
-inserts would take many minutes.
+the `procurement` schema. The CSV loader uses COPY, which loads the 800,000 contract rows in about
+20 seconds; row-by-row inserts would take many minutes.
 """
 from __future__ import annotations
 

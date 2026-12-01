@@ -18,7 +18,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Patch
-from matplotlib.ticker import FuncFormatter
 
 import config
 from bunching import N_FIT, trend
@@ -119,8 +118,8 @@ def under_the_limit(bins, summary, commodity: str, lo: int, hi: int, name: str):
     ax.annotate(f"${limit:,} limit:\nno bids needed\nup to here", (limit, ax.get_ylim()[1] * 0.97), xytext=(8, 0),
                 textcoords="offset points", va="top", fontsize=8.5, color=INK)
     ax.set_xlim(lo, hi)
-    ax.xaxis.set_major_formatter(FuncFormatter(money))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.xaxis.set_major_formatter(money)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:,.0f}")
     ax.set_xlabel("Value at award")
     ax.set_ylabel("Awards")
     ax.legend(loc="upper right", ncols=2, fontsize=8.5)
@@ -148,8 +147,8 @@ def non_competitive_share(bins):
         ax.axvline(limit, color=AMBER, lw=1.2, ls="--")
     ax.set_ylim(0, 80)
     ax.set_xlim(10_000, 80_000)
-    ax.xaxis.set_major_formatter(FuncFormatter(money))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    ax.xaxis.set_major_formatter(money)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
     ax.set_xlabel("Value at award")
     ax.set_ylabel("Non-competitive share")
     ax.legend(loc="upper right", fontsize=8.5)
@@ -227,8 +226,8 @@ def amendment_growth(awards, R):
     ax.set_yscale("log")
     ax.set_xlim(8e3, 2e9)
     ax.set_ylim(1e3, 5e9)
-    ax.xaxis.set_major_formatter(FuncFormatter(money))
-    ax.yaxis.set_major_formatter(FuncFormatter(money))
+    ax.xaxis.set_major_formatter(money)
+    ax.yaxis.set_major_formatter(money)
     ax.set_xlabel("Value at award")
     ax.set_ylabel("Value now")
     legend = ax.legend(loc="lower right", fontsize=8.5, markerscale=3)
@@ -262,7 +261,7 @@ def splitting_example(awards):
     ax.axhline(limit, color=INK, lw=1, ls="--")
     ax.annotate(f"${limit:,} limit for one contract", (d["award_date"].min(), limit), xytext=(0, 4),
                 textcoords="offset points", fontsize=8.5)
-    ax.yaxis.set_major_formatter(FuncFormatter(money))
+    ax.yaxis.set_major_formatter(money)
     ax.set_ylabel("Value at award")
     ax.set_ylim(0, running.max() * 1.15)
     ax.legend(handles=[Patch(color=AMBER, label="Award flagged as part of a run"),
@@ -315,7 +314,7 @@ def non_competitive_by_year(R):
     ax.annotate(f"{last['pct_non_competitive']:.1f}%\nyear to date", (last["fiscal_year"], last["pct_non_competitive"]),
                 xytext=(0, -24), textcoords="offset points", ha="center", fontsize=8.5, color=MUTED)
     ax.set_ylim(28, 43)
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
     ax.grid(axis="x", visible=False)
     save(fig, "10_non_competitive_by_year.png")
 
@@ -366,7 +365,7 @@ def case_study(summary):
         ax.text(0.02, 0.98, title, transform=ax.transAxes, fontsize=9, color=MUTED, va="top", wrap=True)
         ax.set_xticks(x, [m for m, _ in measures])
         ax.set_ylim(0, 50)
-        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
         ax.grid(axis="x", visible=False)
         ax.legend(loc="upper right", fontsize=8, bbox_to_anchor=(1, 0.9))
     save(fig, "12_case_study.png")

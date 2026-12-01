@@ -23,6 +23,8 @@ has no date or value, or repeats a key. Anything else odd is kept, and sql/04_ch
 """
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 
 from config import LOAD_START, PROCESSED_DIR, RAW_CSV
@@ -60,9 +62,9 @@ def parse_money(s: pd.Series) -> pd.Series:
     return pd.to_numeric(s.str.replace(r"[$,\s]", "", regex=True), errors="coerce").round(2)
 
 
-def clean(raw: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Cleans the raw portal frame (all strings). Returns the output tables by name:
-    contract_reports, vendors, vendor_aliases, departments, dq."""
+def clean(raw: pd.DataFrame, as_of: pd.Timestamp) -> dict[str, pd.DataFrame]:
+    """Cleans the raw portal frame (all strings); `as_of` is the date of the portal file. Returns the
+    output tables by name: contract_reports, vendors, vendor_aliases, departments, dq."""
     dq: list[tuple[str, int]] = [("rows in portal file", len(raw))]
     df = raw[KEEP].copy()
     for c in df.columns:
@@ -100,7 +102,9 @@ def clean(raw: pd.DataFrame) -> dict[str, pd.DataFrame]:
     before = df["contract_date"] < pd.Timestamp(LOAD_START)
     dq.append((f"dropped: contract date before {LOAD_START} (outside load window)", int(before.sum())))
     df = df[~before]
-    future = df["contract_date"] > pd.Timestamp.today().normalize()   # probably a typo in the year
+    # A contract dated after the file itself is probably a typo in the year. "Today" is the file's date,
+    # not the day of the run, so the same file always gives the same numbers.
+    future = df["contract_date"] > as_of
     dq.append(("dropped: contract date after today", int(future.sum())))
     df = df[~future]
     no_value = df["contract_value"].isna()
@@ -141,7 +145,8 @@ def clean(raw: pd.DataFrame) -> dict[str, pd.DataFrame]:
 def main():
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     raw = pd.read_csv(RAW_CSV, dtype=str, keep_default_na=False, encoding="utf-8-sig", low_memory=False)
-    out = clean(raw)
+    file_date = json.loads((PROCESSED_DIR / "source_metadata.json").read_text())["portal_last_modified"]
+    out = clean(raw, pd.Timestamp(file_date).normalize())
     for c in DATES:
         out["contract_reports"][c] = out["contract_reports"][c].dt.strftime("%Y-%m-%d")
 

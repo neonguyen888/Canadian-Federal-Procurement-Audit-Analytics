@@ -37,11 +37,11 @@ def test_clean_fixes_hyphens_drops_unusable_rows_and_counts_everything():
         {**base, "reference_number": "C-2022-2023-Q1-2", "contract_date": ""},        # no date -> dropped
         {**base, "reference_number": "C-2022-2023-Q1-3", "contract_date": "2015-01-01"},  # before window
         {**base, "reference_number": "C-2022-2023-Q1-4", "contract_value": ""},       # no value -> dropped
-        {**base, "reference_number": "C-2022-2023-Q1-9", "contract_date": "2099-01-01"},  # future -> dropped
+        {**base, "reference_number": "C-2022-2023-Q1-9", "contract_date": "2024-01-01"},  # after the file -> dropped
         {**base, "reference_number": "C-2022-2023-Q1-5", "reporting_period": "Q1"},   # malformed period
         {**base, "reference_number": "C-2022-2023-Q1-5"},                             # duplicate key
     ])
-    out = clean(raw)
+    out = clean(raw, as_of=pd.Timestamp("2023-01-01"))       # the file's date, whatever day the test runs
     reports, vendors, departments = out["contract_reports"], out["vendors"], out["departments"]
     counts = out["dq"].set_index("check_name")["value"]
 

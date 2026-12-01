@@ -131,17 +131,13 @@ class DS:
                                     "text-qualifier": '"'},
                         *[el("column", {"datatype": d, "name": n, "ordinal": i})
                           for i, (n, d, *_) in enumerate(self.raw)])))
-        ds = el("datasource", {"caption": self.caption, "inline": "true", "name": self.name, "version": "18.1"}, conn)
-        for col in self.cols:
-            ds.append(self.column_el(col))
+        ds = el("datasource", {"caption": self.caption, "inline": "true", "name": self.name, "version": "18.1"},
+                conn, *[self.column_el(col) for col in self.cols])
         if self.palettes:
-            rule = el("style-rule", {"element": "mark"})
-            for field, mapping in self.palettes:
-                enc = el("encoding", {"attr": "color", "field": field, "type": "palette"})
-                for value, color in mapping.items():
-                    enc.append(el("map", {"to": color}, el("bucket", text=value)))
-                rule.append(enc)
-            ds.append(el("style", {}, rule))
+            palettes = [el("encoding", {"attr": "color", "field": field, "type": "palette"},
+                           *[el("map", {"to": color}, el("bucket", text=value)) for value, color in mapping.items()])
+                        for field, mapping in self.palettes]
+            ds.append(el("style", {}, rule("mark", encodings=palettes)))
         return ds
 
 
@@ -360,12 +356,7 @@ class Sheet:
         return f"[{self.ds.name}].[{name}]"
 
     def style(self, element, *formats, encodings=()):
-        rule = el("style-rule", {"element": element})
-        for enc in encodings:
-            rule.append(enc)
-        for fmt in formats:
-            rule.append(el("format", fmt))
-        self.styles.append(rule)
+        self.styles.append(rule(element, *formats, encodings=encodings))
 
     def keep_true(self, col, context=False):
         ref = self.f(col)
@@ -405,45 +396,22 @@ class Sheet:
                                                   u("ui-enumeration"): "inclusive", u("ui-marker"): "enumerate"})))
 
     def xml(self):
-        view = el("view", {}, el("datasources", {}, el("datasource", {"caption": self.ds.caption,
-                                                                      "name": self.ds.name})))
+        sources = [el("datasource", {"caption": self.ds.caption, "name": self.ds.name})]
+        deps = [el("datasource-dependencies", {"datasource": self.ds.name},
+                   *[self.ds.column_el(col) for col in self.base], *self.inst.values())]
         if self.uses_param:
-            view[0].append(el("datasource", {"name": "Parameters"}))
-        deps = el("datasource-dependencies", {"datasource": self.ds.name})
-        for col in self.base:
-            deps.append(self.ds.column_el(col))
-        for inst in self.inst.values():
-            deps.append(inst)
-        view.append(deps)
-        if self.uses_param:
-            view.append(el("datasource-dependencies", {"datasource": "Parameters"},
-                           parameters_ds().find("column")))
-        for x in self.filters + self.sorts:
-            view.append(x)
-        view.append(el("aggregation", {"value": "true"}))
-        table = el("table", {}, view)
-        style = el("style", {})
-        for r in dark_rules() + self.styles:
-            style.append(r)
-        table.append(style)
-        panes = el("panes", {})
-        for p in self.panes:
-            panes.append(p)
-        table.append(panes)
-        table.append(el("rows", text=self.rows or None))
-        table.append(el("cols", text=self.cols or None))
-        ws = el("worksheet", {"name": self.name})
-        if self.title:
-            ws.append(el("layout-options", {}, el("title", {}, formatted(self.title))))
-        ws.append(table)
-        return ws
+            sources.append(el("datasource", {"name": "Parameters"}))
+            deps.append(el("datasource-dependencies", {"datasource": "Parameters"}, parameters_ds().find("column")))
+        view = el("view", {}, el("datasources", {}, *sources), *deps, *self.filters, *self.sorts,
+                  el("aggregation", {"value": "true"}))
+        table = el("table", {}, view, el("style", {}, *dark_rules(), *self.styles), el("panes", {}, *self.panes),
+                   el("rows", text=self.rows or None), el("cols", text=self.cols or None))
+        title = el("layout-options", {}, el("title", {}, formatted(self.title))) if self.title else None
+        return el("worksheet", {"name": self.name}, title, table)
 
 
-def rule(element, *formats):
-    r = el("style-rule", {"element": element})
-    for fmt in formats:
-        r.append(el("format", fmt))
-    return r
+def rule(element, *formats, encodings=()):
+    return el("style-rule", {"element": element}, *encodings, *[el("format", fmt) for fmt in formats])
 
 
 def lines_off(element):
@@ -453,23 +421,17 @@ def lines_off(element):
 
 def dark_rules():
     """Dark theme for every sheet: panel background, light text, no borders, faint horizontal grid."""
+    flat = [{"attr": a, "scope": s, "value": v} for a, v in (("border-style", "none"), ("band-color", PANEL))
+            for s in ("rows", "cols")]                       # no borders and no row or column banding
     return [
         rule("table", {"attr": "background-color", "value": PANEL}, {"attr": "omit-on-special", "value": "true"},
              {"attr": "break-on-special", "value": "true"}, {"attr": "show-null-value-warning", "value": "false"}),
         rule("title", {"attr": "background-color", "value": PANEL}),
-        rule("pane", {"attr": "background-color", "value": PANEL},
-             {"attr": "border-style", "scope": "rows", "value": "none"},
-             {"attr": "border-style", "scope": "cols", "value": "none"},
-             {"attr": "band-color", "scope": "rows", "value": PANEL},
-             {"attr": "band-color", "scope": "cols", "value": PANEL}),
+        rule("pane", {"attr": "background-color", "value": PANEL}, *flat),
         rule("worksheet", {"attr": "font-family", "value": FONT}, {"attr": "color", "value": TEXT2},
              {"attr": "display-field-labels", "scope": "rows", "value": "false"},
              {"attr": "display-field-labels", "scope": "cols", "value": "false"}),
-        rule("header", {"attr": "background-color", "value": PANEL},
-             {"attr": "border-style", "scope": "rows", "value": "none"},
-             {"attr": "border-style", "scope": "cols", "value": "none"},
-             {"attr": "band-color", "scope": "rows", "value": PANEL},
-             {"attr": "band-color", "scope": "cols", "value": PANEL}),
+        rule("header", {"attr": "background-color", "value": PANEL}, *flat),
         rule("axis", {"attr": "color", "value": TEXT2}, {"attr": "font-size", "value": fs(10)},
              {"attr": "tick-color", "value": PANEL}),
         rule("label", {"attr": "color", "value": TEXT2}, {"attr": "font-size", "value": fs(10)}),
@@ -486,11 +448,9 @@ def dark_rules():
 
 
 def formatted(runs):
-    ft = el("formatted-text", {})
-    for r in runs:
-        text, attrs = (r, {}) if isinstance(r, str) else r
-        ft.append(el("run", attrs, text=text))
-    return ft
+    """Tableau rich text from runs: plain strings, or (text, attributes) pairs from run()."""
+    return el("formatted-text", {}, *[el("run", {}, text=r) if isinstance(r, str) else el("run", r[1], text=r[0])
+                                      for r in runs])
 
 
 def run(text, size=None, color=None, bold=False, font=None, align=None):
@@ -502,21 +462,18 @@ def pane(mark, encodings=(), label=None, tooltip=None, mark_formats=(), pane_id=
     attrs = {"id": pane_id, "selection-relaxation-option": "selection-relaxation-allow"}
     if axis:
         attrs[axis[0]] = axis[1]
-    p = el("pane", attrs, el("view", {}, el("breakdown", {"value": "auto"})), el("mark", {"class": mark}))
-    if encodings:
-        enc = el("encodings", {})
-        for kind, ref in encodings:
-            enc.append(el(kind, {"column": ref}))
-        p.append(enc)
-    if tooltip:
-        p.append(el("customized-tooltip", {"show-buttons": "false"}, formatted(tooltip)))
-    if label:
-        p.append(el("customized-label", {}, formatted(label)))
-    r = el("style-rule", {"element": "mark"})
-    for fmt in mark_formats:
-        r.append(el("format", fmt))
-    p.append(el("style", {}, r))
-    return p
+    # Tableau rejects the file unless the children come in this order, tooltip before label
+    return el("pane", attrs, el("view", {}, el("breakdown", {"value": "auto"})), el("mark", {"class": mark}),
+              el("encodings", {}, *[el(kind, {"column": ref}) for kind, ref in encodings]) if encodings else None,
+              el("customized-tooltip", {"show-buttons": "false"}, formatted(tooltip)) if tooltip else None,
+              el("customized-label", {}, formatted(label)) if label else None,
+              el("style", {}, rule("mark", *mark_formats)))
+
+
+def dual_axis(field, scope):
+    """Fold a second measure onto the first one's axis: Tableau's synchronised dual axis."""
+    return el("encoding", {"attr": "space", "class": "0", "field": field, "field-type": "quantitative",
+                           "fold": "true", "scope": scope, "synchronized": "true", "type": "space"})
 
 
 def labels_on(*extra):
@@ -556,19 +513,20 @@ def title_runs(title, subtitle):
     return [run(title + "\n", 14, TEXT, bold=True, font=FONT_B), run(subtitle, 10.5, TEXT2)]
 
 
-def big(color=TEXT):
-    return dict(size=27, color=color, bold=True, font=FONT_B)
+def card_text(title, value, note, refs, color=TEXT):
+    """A card's text: what it counts, the big number, a line under it; and the fields it shows."""
+    return [run(title + "\n", 11, TEXT2), run(value + "\n", 27, color, bold=True, font=FONT_B),
+            run(note, 9.5, TEXT2)], refs
 
 
-def card(name, ds, label, encodings, keys=(), uses_param=False, tooltip=None, setup=None):
+def card(name, ds, label, keys=(), uses_param=False, setup=None):
     s = Sheet(name, ds, uses_param)
     shared(s, keys)
-    refs = label(s)
+    runs, refs = label(s)
     if setup:
         setup(s)
-    s.panes.append(pane("Text", [("text", r) for r in refs[1]], label=refs[0],
-                        tooltip=tooltip or [run(name.replace("Card: ", "").capitalize(), 10)],
-                        mark_formats=labels_on()))
+    s.panes.append(pane("Text", [("text", r) for r in refs], label=runs,
+                        tooltip=[run(name.replace("Card: ", "").capitalize(), 10)], mark_formats=labels_on()))
     s.style("cell", {"attr": "text-align", "value": "left"})
     return s
 
@@ -582,30 +540,25 @@ OV = ["year", "dept", "commodity"]
 def overview_sheets():
     def awards(s):
         n, d = s.f("c_awards", "usr"), s.f("c_dept_label", "usr", "nk")
-        return [run("Awards analysed\n", 11, TEXT2), run(f"<{n}>\n", **big()),
-                run(f"<{d}>", 9.5, TEXT2)], [n, d]
+        return card_text("Awards analysed", f"<{n}>", f"<{d}>", [n, d])
 
     def value(s):
         v, now = s.f("c_value_b", "usr"), s.f("c_value_now_b", "usr")
-        return [run("Value at award\n", 11, TEXT2), run(f"<{v}>\n", **big()),
-                run(f"<{now}> after amendments", 9.5, TEXT2)], [v, now]
+        return card_text("Value at award", f"<{v}>", f"<{now}> after amendments", [v, now])
 
     def sole(s):
         share, n = s.f("c_sole_share", "usr"), s.f("c_sole_n", "usr")
-        return [run("Awarded without competition\n", 11, TEXT2), run(f"<{share}>\n", **big()),
-                run(f"<{n}> sole-sourced awards", 9.5, TEXT2)], [share, n]
+        return card_text("Awarded without competition", f"<{share}>", f"<{n}> sole-sourced awards", [share, n])
 
     def flagged(s):
         n, rate = s.f("is_flagged", "sum"), s.f("c_flag_rate", "usr")
-        return [run("Flagged for review\n", 11, TEXT2), run(f"<{n}>\n", **big(YELLOW)),
-                run(f"<{rate}> of awards", 9.5, TEXT2)], [n, rate]
+        return card_text("Flagged for review", f"<{n}>", f"<{rate}> of awards", [n, rate], YELLOW)
 
     def flagged_value(s):
         v, two = s.f("c_flagged_value_b", "usr"), s.f("c_two_plus", "usr")
-        return [run("Value flagged\n", 11, TEXT2), run(f"<{v}>\n", **big()),
-                run(f"<{two}> flagged by two or more tests", 9.5, TEXT2)], [v, two]
+        return card_text("Value flagged", f"<{v}>", f"<{two}> flagged by two or more tests", [v, two])
 
-    cards = [card(n, AWARDS, fn, None, OV) for n, fn in [
+    cards = [card(n, AWARDS, fn, OV) for n, fn in [
         ("Card: awards", awards), ("Card: value", value), ("Card: sole-sourced", sole),
         ("Card: flagged", flagged), ("Card: value flagged", flagged_value)]]
 
@@ -630,14 +583,7 @@ def overview_sheets():
 
     t = Sheet("Flags by test", AWARDS)
     shared(t, OV)
-    names, values = t.f(":Measure Names"), t.f("Multiple Values")
-    refs = [t.f(c, "sum") for c, _ in TESTS]
-    t.filters.append(el("filter", {"class": "categorical", "column": names},
-                        el("groupfilter", {"function": "union", u("op"): "manual"},
-                           *[el("groupfilter", {"function": "member", "level": "[:Measure Names]",
-                                                "member": f'"{r}"'}) for r in refs])))
-    t.sorts.append(el("sort", {"class": "manual", "column": names, "direction": "ASC"},
-                      el("dictionary", {}, *[el("bucket", text=f'"{r}"') for r in refs])))
+    names, values = measures(t, [t.f(c, "sum") for c, _ in TESTS])
     t.rows, t.cols = names, values
     t.panes.append(pane("Bar", [("color", names), ("text", values)], label=[run(f"<{values}>", 10, TEXT2)],
                         mark_formats=labels_on({"attr": "size", "value": "0.55"})))
@@ -654,23 +600,18 @@ def overview_sheets():
     d.sorts.append(el("sort", {"class": "computed", "column": dept, "direction": "DESC", "using": n}))
     names, vals = measures(d, [d.f("c_rate_above", "usr"), d.f("c_rate_below", "usr")])
     d.rows, d.cols = dept, f"({rate} + {vals})"
+    tip = [run(f"<{dept}>\n", 10, bold=True), run(f"Flag rate: <{rate}>\n", 10),
+           run(f"Awards flagged: <{n}>\n", 10), run(f"All departments: <{overall}>", 10)]
     d.panes.append(pane("Automatic"))
     d.panes.append(pane("Bar", [("text", rate), ("text", n), ("lod", overall)], pane_id="1",
-                        axis=("x-axis-name", rate), label=[run(f"<{rate}>  (<{n}>)", 10, TEXT2)],
-                        tooltip=[run(f"<{dept}>\n", 10, bold=True), run(f"Flag rate: <{rate}>\n", 10),
-                                 run(f"Awards flagged: <{n}>\n", 10), run(f"All departments: <{overall}>", 10)],
+                        axis=("x-axis-name", rate), label=[run(f"<{rate}>  (<{n}>)", 10, TEXT2)], tooltip=tip,
                         mark_formats=labels_on({"attr": "size", "value": "0.5"},
                                                {"attr": "mark-color", "value": PANEL})))
     d.panes.append(pane("Bar", [("color", names), ("lod", n), ("lod", overall), ("lod", rate)], pane_id="2",
-                        axis=("x-axis-name", vals),
-                        tooltip=[run(f"<{dept}>\n", 10, bold=True), run(f"Flag rate: <{rate}>\n", 10),
-                                 run(f"Awards flagged: <{n}>\n", 10), run(f"All departments: <{overall}>", 10)],
-                        mark_formats=[{"attr": "size", "value": "0.5"}]))
+                        axis=("x-axis-name", vals), tooltip=tip, mark_formats=[{"attr": "size", "value": "0.5"}]))
     d.style("axis", {"attr": "display", "class": "0", "field": vals, "scope": "cols", "value": "false"},
             {"attr": "display", "class": "0", "field": rate, "scope": "cols", "value": "false"},
-            encodings=[el("encoding", {"attr": "space", "class": "0", "field": vals, "field-type": "quantitative",
-                                       "fold": "true", "scope": "cols", "synchronized": "true",
-                                       "type": "space"})])
+            encodings=[dual_axis(vals, "cols")])
     d.style("label", {"attr": "color", "field": dept, "value": TEXT})
     d.style("header", {"attr": "width", "field": dept, "value": "260"})
     d.style("gridline", {"attr": "line-visibility", "scope": "rows", "value": "off"})
@@ -706,34 +647,29 @@ def limits_sheets():
 
     def observed(s):
         o, e = s.f("c_obs", "usr"), s.f("c_exp", "usr")
-        return [run("Last $5,000 up to the limit\n", 11, TEXT2), run(f"<{o}>\n", **big()),
-                run(f"awards; the trend predicts <{e}>", 9.5, TEXT2)], [o, e]
+        return card_text("Last $5,000 up to the limit", f"<{o}>", f"awards; the trend predicts <{e}>", [o, e])
 
     def ratio(s):
         r, lo, hi = s.f("c_ratio", "usr"), s.f("c_lo", "usr"), s.f("c_hi", "usr")
-        return [run("All awards, against the trend\n", 11, TEXT2), run(f"<{r}>\n", **big()),
-                run(f"95% interval <{lo}> to <{hi}>", 9.5, TEXT2)], [r, lo, hi]
+        return card_text("All awards, against the trend", f"<{r}>", f"95% interval <{lo}> to <{hi}>", [r, lo, hi])
 
     def ratio_nc(s):
         nc, c = s.f("c_ratio_nc", "usr"), s.f("c_ratio_c", "usr")
-        return [run("Sole-sourced, against the trend\n", 11, TEXT2), run(f"<{nc}>\n", **big(YELLOW)),
-                run(f"competed awards: <{c}>", 9.5, TEXT2)], [nc, c]
+        return card_text("Sole-sourced, against the trend", f"<{nc}>", f"competed awards: <{c}>", [nc, c], YELLOW)
 
     def placebo_range(s):
         lo, hi = s.f("c_pl_min", "usr"), s.f("c_pl_max", "usr")
-        return [run("Where no rule changes\n", 11, TEXT2), run(f"<{lo}> to <{hi}>\n", **big()),
-                run("same test at $60K to $90K", 9.5, TEXT2)], [lo, hi]
+        return card_text("Where no rule changes", f"<{lo}> to <{hi}>", "same test at $60K to $90K", [lo, hi])
 
     def amended(s):
         n, at, now = s.f("amended_past_limit", "sum"), s.f("c_apl_at", "usr"), s.f("c_apl_now", "usr")
-        return [run("Amended past the limit\n", 11, TEXT2), run(f"<{n}>\n", **big()),
-                run(f"<{at}> at award, <{now}> now", 9.5, TEXT2)], [n, at, now]
+        return card_text("Amended past the limit", f"<{n}>", f"<{at}> at award, <{now}> now", [n, at, now])
 
-    cards = [card("Card: observed", BUNCH, observed, None, uses_param=True, setup=real),
-             card("Card: ratio", BUNCH, ratio, None, uses_param=True, setup=real),
-             card("Card: sole-sourced ratio", BUNCH, ratio_nc, None, uses_param=True, setup=real),
-             card("Card: placebo", BUNCH, placebo_range, None, uses_param=True, setup=placebo),
-             card("Card: amended past limit", HEAD, amended, None)]
+    cards = [card("Card: observed", BUNCH, observed, uses_param=True, setup=real),
+             card("Card: ratio", BUNCH, ratio, uses_param=True, setup=real),
+             card("Card: sole-sourced ratio", BUNCH, ratio_nc, uses_param=True, setup=real),
+             card("Card: placebo", BUNCH, placebo_range, uses_param=True, setup=placebo),
+             card("Card: amended past limit", HEAD, amended)]
 
     h = Sheet("Awards per $1,000", BINS, uses_param=True)
     h.keep_true("c_param")
@@ -752,9 +688,7 @@ def limits_sheets():
     h.style("axis", {"attr": "display", "class": "0", "field": trend, "scope": "rows", "value": "false"},
             {"attr": "title", "class": "0", "field": total_v, "scope": "rows", "value": ""},
             {"attr": "title", "class": "0", "field": x, "scope": "cols", "value": ""},
-            encodings=[el("encoding", {"attr": "space", "class": "0", "field": trend,
-                                       "field-type": "quantitative", "fold": "true", "scope": "rows",
-                                       "synchronized": "true", "type": "space"})])
+            encodings=[dual_axis(trend, "rows")])
     h.title = title_runs("Awards jump in the last $1,000 before the limit",
                          "Awards per $1,000 of value. Yellow: the last $5,000 up to the limit. "
                          "White line: the trend from the values below.")
@@ -797,9 +731,7 @@ def limits_sheets():
     dp.style("axis", {"attr": "display", "class": "0", "field": cvals, "scope": "cols", "value": "false"},
              {"attr": "title", "class": "0", "field": lo, "scope": "cols",
               "value": "Awards just under the limit, as a multiple of the trend"},
-             encodings=[el("encoding", {"attr": "space", "class": "0", "field": cvals, "field-type": "quantitative",
-                                        "fold": "true", "scope": "cols", "synchronized": "true",
-                                        "type": "space"})])
+             encodings=[dual_axis(cvals, "cols")])
     dp.style("label", {"attr": "color", "field": dpt, "value": TEXT})
     dp.style("header", {"attr": "width", "field": dpt, "value": "250"})
     dp.title = title_runs("The ten largest excesses, against each department's own range",
@@ -817,32 +749,27 @@ QK = ["q_dept", "q_commodity"]
 def queue_sheets():
     def flagged(s):
         n, rate = s.f("is_flagged", "sum"), s.f("c_flag_rate", "usr")
-        return [run("Flagged awards in the queue\n", 11, TEXT2), run(f"<{n}>\n", **big()),
-                run(f"<{rate}> of all awards", 9.5, TEXT2)], [n, rate]
+        return card_text("Flagged awards in the queue", f"<{n}>", f"<{rate}> of all awards", [n, rate])
 
     def two(s):
         n = s.f("c_two_plus", "usr")
-        return [run("Flagged by two or more tests\n", 11, TEXT2), run(f"<{n}>\n", **big(YELLOW)),
-                run("the strongest candidates", 9.5, TEXT2)], [n]
+        return card_text("Flagged by two or more tests", f"<{n}>", "the strongest candidates", [n], YELLOW)
 
     def value(s):
         v = s.f("c_flagged_value_b", "usr")
-        return [run("Value at award in the queue\n", 11, TEXT2), run(f"<{v}>\n", **big()),
-                run("before amendments", 9.5, TEXT2)], [v]
+        return card_text("Value at award in the queue", f"<{v}>", "before amendments", [v])
 
     def top_score(s):
         m = s.f("risk_score", "max")
-        return [run("Highest risk score\n", 11, TEXT2), run(f"<{m}>\n", **big()),
-                run("out of 100", 9.5, TEXT2)], [m]
+        return card_text("Highest risk score", f"<{m}>", "out of 100", [m])
 
     def checks(s):
         a, b = s.f("checks_matching", "sum"), s.f("checks_total", "sum")
-        return [run("Checked two ways\n", 11, TEXT2), run(f"<{a}> of <{b}>\n", **big()),
-                run("checks where SQL and pandas agree", 9.5, TEXT2)], [a, b]
+        return card_text("Checked two ways", f"<{a}> of <{b}>", "checks where SQL and pandas agree", [a, b])
 
-    cards = [card("Card: queue size", AWARDS, flagged, None, QK), card("Card: two or more", AWARDS, two, None, QK),
-             card("Card: queue value", AWARDS, value, None, QK), card("Card: top score", AWARDS, top_score, None, QK),
-             card("Card: checks", HEAD, checks, None)]
+    cards = [card("Card: queue size", AWARDS, flagged, QK), card("Card: two or more", AWARDS, two, QK),
+             card("Card: queue value", AWARDS, value, QK), card("Card: top score", AWARDS, top_score, QK),
+             card("Card: checks", HEAD, checks)]
 
     qt = Sheet("Review queue", AWARDS)
     shared(qt, QK, context=True)
@@ -850,16 +777,9 @@ def queue_sheets():
     rank, dept, vendor, com, tests = (qt.f("risk_rank"), qt.f("department"), qt.f("vendor_code"),
                                       qt.f("commodity"), qt.f("c_tests"))
     ref = qt.f("award_reference")
-    names, values = qt.f(":Measure Names"), qt.f("Multiple Values")
-    ms = [qt.f("c_at_k", "usr"), qt.f("c_now_k", "usr"), qt.f("c_change", "usr"),
-          qt.f("risk_score", "sum")]
+    ms = [qt.f("c_at_k", "usr"), qt.f("c_now_k", "usr"), qt.f("c_change", "usr"), qt.f("risk_score", "sum")]
     qt.top("risk_rank", 13, "SUM([risk_score])")
-    qt.filters.append(el("filter", {"class": "categorical", "column": names},
-                         el("groupfilter", {"function": "union", u("op"): "manual"},
-                            *[el("groupfilter", {"function": "member", "level": "[:Measure Names]",
-                                                 "member": f'"{m}"'}) for m in ms])))
-    qt.sorts.append(el("sort", {"class": "manual", "column": names, "direction": "ASC"},
-                       el("dictionary", {}, *[el("bucket", text=f'"{m}"') for m in ms])))
+    names, values = measures(qt, ms)
     qt.rows = f"{rank} / {dept} / {vendor} / {com} / {tests}"
     qt.cols = names
     qt.panes.append(pane("Text", [("text", values), ("color", names), ("lod", ref)],
@@ -934,36 +854,29 @@ class Dash:
                                       **self._pos(x, y, w, h)}, zone_style(None)))
 
     def xml(self):
-        d = el("dashboard", {"name": self.name},
-               el("style", {}, el("style-rule", {"element": "table"},
-                                  el("format", {"attr": "background-color", "value": BG})),
-                  *filter_rules()),
-               el("size", {"maxheight": SIZE_H, "maxwidth": SIZE_W, "minheight": SIZE_H, "minwidth": SIZE_W,
-                           "sizing-mode": "fixed"}))
-        zones = el("zones", {}, el("zone", {"h": 100000, "id": 1, "type-v2": "layout-basic", "w": 100000,
-                                            "x": 0, "y": 0}, zone_style(BG)))
-        for z in self.zones:
-            zones.append(z)
-        d.append(zones)
-        return d
+        return el("dashboard", {"name": self.name},
+                  el("style", {}, rule("table", {"attr": "background-color", "value": BG}), *filter_rules()),
+                  el("size", {"maxheight": SIZE_H, "maxwidth": SIZE_W, "minheight": SIZE_H, "minwidth": SIZE_W,
+                              "sizing-mode": "fixed"}),
+                  el("zones", {}, el("zone", {"h": 100000, "id": 1, "type-v2": "layout-basic", "w": 100000,
+                                              "x": 0, "y": 0}, zone_style(BG)), *self.zones))
 
 
-def filter_rules():
-    return [rule("quick-filter", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL}),
-            rule("quick-filter-title", {"attr": "color", "value": TEXT2}),
-            rule("parameter-ctrl", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL}),
-            rule("parameter-ctrl-title", {"attr": "color", "value": TEXT2})]
+def filter_rules(*extra):
+    """Filter and parameter controls in the dark theme. `extra` formats are added to every rule."""
+    return [rule("quick-filter", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL},
+                 *extra),
+            rule("quick-filter-title", {"attr": "color", "value": TEXT2}, *extra),
+            rule("parameter-ctrl", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL},
+                 *extra),
+            rule("parameter-ctrl-title", {"attr": "color", "value": TEXT2}, *extra)]
 
 
 def zone_style(color):
-    zs = el("zone-style", {},
-            el("format", {"attr": "border-color", "value": "#000000"}),
-            el("format", {"attr": "border-style", "value": "none"}),
-            el("format", {"attr": "border-width", "value": "0"}),
-            el("format", {"attr": "margin", "value": "0"}))
+    formats = [("border-color", "#000000"), ("border-style", "none"), ("border-width", "0"), ("margin", "0")]
     if color:
-        zs.append(el("format", {"attr": "background-color", "value": color}))
-    return zs
+        formats.append(("background-color", color))
+    return el("zone-style", {}, *[el("format", {"attr": a, "value": v}) for a, v in formats])
 
 
 def chrome(d, page, subtitle):
@@ -1068,27 +981,21 @@ def queue():
     return d
 
 
-def actions(dashes):
-    names = {d.name: d for d in dashes}
-    acts = []
-    if "Queue" in names:
-        others = ",".join(s.name for s in names["Queue"].sheets if s.name != "Why it is flagged")
-        acts.append(el("action", {"caption": "Show why the selected award is flagged", "name": "[Action_why]"},
-                       el("activation", {"auto-clear": "true", "type": "on-select"}),
-                       el("source", {"dashboard": "Queue", "type": "sheet", "worksheet": "Review queue"}),
-                       el("link", {"caption": "Why it is flagged", "delimiter": ",", "escape": "\\",
-                                   "expression": "tsl:Queue?%5Bawards%5D.%5Brisk_rank%5D~s0="
-                                                 "<[risk_rank]~na>",
-                                   "include-null": "true", "multi-select": "true", "url-escape": "true"}),
-                       el("command", {"command": "tsc:tsl-filter"},
-                          el("param", {"name": "exclude", "value": others}),
-                          el("param", {"name": "target", "value": "Queue"}))))
-    if not acts:
-        return None
-    a = el("actions", {}, *acts)
-    a.append(el("datasources", {}, el("datasource", {"caption": "Awards", "name": "awards"})))
-    a.append(el("datasource-dependencies", {"datasource": "awards"}, AWARDS.column_el("risk_rank")))
-    return a
+def why_action(queue):
+    """A click on a row of the review queue filters "Why it is flagged" to that award (by risk rank)."""
+    others = ",".join(s.name for s in queue.sheets if s.name != "Why it is flagged")
+    return el("actions", {},
+              el("action", {"caption": "Show why the selected award is flagged", "name": "[Action_why]"},
+                 el("activation", {"auto-clear": "true", "type": "on-select"}),
+                 el("source", {"dashboard": "Queue", "type": "sheet", "worksheet": "Review queue"}),
+                 el("link", {"caption": "Why it is flagged", "delimiter": ",", "escape": "\\",
+                             "expression": "tsl:Queue?%5Bawards%5D.%5Brisk_rank%5D~s0=<[risk_rank]~na>",
+                             "include-null": "true", "multi-select": "true", "url-escape": "true"}),
+                 el("command", {"command": "tsc:tsl-filter"},
+                    el("param", {"name": "exclude", "value": others}),
+                    el("param", {"name": "target", "value": "Queue"}))),
+              el("datasources", {}, el("datasource", {"caption": "Awards", "name": "awards"})),
+              el("datasource-dependencies", {"datasource": "awards"}, AWARDS.column_el("risk_rank")))
 
 
 def workbook():
@@ -1097,19 +1004,10 @@ def workbook():
     wb = el("workbook", {"source-build": "2026.3.0", "source-platform": "mac", "version": "18.1",
                          "locale": "en_US"})
     wb.append(el("preferences", {}))
-    wb.append(el("style", {},
-                 rule("quick-filter", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL},
-                      {"attr": "font-family", "value": FONT}),
-                 rule("quick-filter-title", {"attr": "color", "value": TEXT2}, {"attr": "font-family", "value": FONT}),
-                 rule("parameter-ctrl", {"attr": "color", "value": TEXT}, {"attr": "background-color", "value": PANEL},
-                      {"attr": "font-family", "value": FONT}),
-                 rule("parameter-ctrl-title", {"attr": "color", "value": TEXT2},
-                      {"attr": "font-family", "value": FONT})))
+    wb.append(el("style", {}, *filter_rules({"attr": "font-family", "value": FONT})))
     used = {s.ds.name for s in SHEETS}
     wb.append(el("datasources", {}, parameters_ds(), *[ds.xml() for ds in DATASOURCES if ds.name in used]))
-    acts = actions(dashes)
-    if acts is not None:
-        wb.append(acts)
+    wb.append(why_action(next(d for d in dashes if d.name == "Queue")))
     wb.append(el("worksheets", {}, *[s.xml() for s in SHEETS]))
     wb.append(el("dashboards", {}, *[d.xml() for d in dashes]))
     windows = el("windows", {"source-height": "30"})
