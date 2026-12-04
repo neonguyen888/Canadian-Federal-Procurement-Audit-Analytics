@@ -2,6 +2,24 @@
 
 **Author:** Neo Nguyen · **Stack:** PostgreSQL · Python (pandas, rapidfuzz, matplotlib) · Tableau
 
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Tableau](https://img.shields.io/badge/Tableau-E97627?logo=tableau&logoColor=white) ![pytest](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
+
+An audit-triage pipeline: seven years of federal contract awards, five checks for patterns an auditor would want to see, and a ranked review queue in Tableau, so a review team knows which files to open first.
+
+**Highlights**
+
+- **From 427,302 awards to a short list.** The 4,815 awards flagged by two or more checks go to the top of the review queue.
+- **Found where the bidding rule bends behaviour.** Service awards in the last $5,000 before the $40,000 sole-source limit run at 1.92x the trend, and sole-sourced ones at 2.63x. Placebo values with no rule show no such pile-up.
+- **$55.3M became $165.7M.** 2,071 awards were sole-sourced within the limit and later amended past it.
+- **Checked against a real audit.** On the ArriveCAN contracts the Auditor General later examined, the checks did not single out the contractors overall, but flagged their same-value contracts issued days apart at 17% against 4% for CBSA's other awards.
+- **Built to be trusted.** Every check is written in both SQL and pandas and they agree on all 17 comparisons; 18 blocking data checks run before any result, and tests fail if the documents quote a number the run did not produce.
+
+[Full report with all 12 charts](reports/report.md) · [Tableau dashboard and how to open it](tableau/README.md)
+
+![Dashboard, overview page](tableau/screenshots/1_overview.png)
+
+## The finding at a glance
+
 Canadian federal departments can give a service contract worth up to $40,000 to the supplier of their choice without asking anyone else to bid. One dollar more and the work has to be competed. Count the contracts at each value and that line is easy to find:
 
 ![Service awards by value, with the trend](reports/figures/02_services_under_limit.png)
@@ -12,12 +30,7 @@ In the last $5,000 before $40,000 there are 18,990 service awards, about twice t
 
 The government publishes every contract over $10,000, about 60,000 a year, and no audit team can read them all. This project loads seven years of them into PostgreSQL, runs five checks for patterns an auditor would want to see (one purchase split into several small contracts, a sole-source award priced just under the limit, a contract that keeps growing after it is signed), scores what they flag, and puts the awards in the order a reviewer should open them.
 
-What it found:
-
-- Service contracts pile up just under the $40,000 limit, and the extra ones are mostly sole-sourced: 2.63x the trend for sole-sourced awards, against 1.25x for competed ones.
-- 2,071 awards were sole-sourced within the limit and later amended past it. They were worth $55.3M when signed and are worth $165.7M now.
-- 64,948 awards (15.2%) are flagged. The ones at the top of the queue look alike: sole-sourced just under the limit, part of a run of awards to the same vendor, then amended well past it.
-- Run against ArriveCAN, whose contracts the Auditor General later examined, the checks did not single out its contractors overall, but they flagged their same-value contracts issued days apart four times as often.
+In all, 64,948 awards (15.2%) are flagged. The ones at the top of the queue look alike: sole-sourced just under the limit, part of a run of awards to the same vendor, then amended well past it. Competed service awards pile up too, but far less: 1.25x the trend.
 
 The [full report](reports/report.md) has the method, the limits of the analysis and all 12 charts. The [Tableau dashboard](tableau/README.md) lets you filter by year, department and type of purchase, and click an award to see why it was flagged.
 
